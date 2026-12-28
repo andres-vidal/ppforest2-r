@@ -49,6 +49,32 @@ describe("noiseless relationships", {
     expect_warning(pptr(x = x, y = iris$Species, seed = 0), "perfectly collinear")
   })
 
+  it("warns about features that are collinear once centered", {
+    x <- as.matrix(iris[, 1:4])
+    shifted <- cbind(x, shifted = 2 * x[, 1] + 3)
+    expect_warning(pptr(x = shifted, y = iris$Species, seed = 0), "perfectly collinear")
+
+    shares <- x / rowSums(x)
+    expect_warning(pptr(x = shares, y = iris$Species, seed = 0), "perfectly collinear")
+  })
+
+  it("does not warn about constant features, factor indicators or independent features", {
+    x <- cbind(as.matrix(iris[, 1:4]), constant = 0.1)
+    expect_no_warning(check_collinearity(x))
+
+    data <- transform(
+      mtcars[, c("mpg", "wt", "hp")],
+      cyl = factor(mtcars$cyl), gear = factor(mtcars$gear)
+    )
+    expect_no_warning(resolve_model_data(mpg ~ ., data, NULL, NULL))
+    expect_no_warning(resolve_model_data(mpg ~ wt + gear + cyl, data, NULL, NULL))
+  })
+
+  it("warns about collinear features next to a factor", {
+    data <- transform(mtcars[, c("mpg", "wt")], wt2 = wt + 1, cyl = factor(mtcars$cyl))
+    expect_warning(resolve_model_data(mpg ~ ., data, NULL, NULL), "perfectly collinear")
+  })
+
   it("warns about a feature proportional to a regression response, naming it", {
     data <- data.frame(x1 = mtcars$mpg * 2, x2 = mtcars$wt, mpg = mtcars$mpg)
     expect_warning(pptr(mpg ~ ., data = data, seed = 0), "collinear with the response: `x1`")

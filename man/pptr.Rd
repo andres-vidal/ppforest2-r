@@ -81,8 +81,9 @@ Mode is taken from the \code{mode} argument when explicit, and otherwise auto-de
 
 With the formula interface, the feature matrix is built with
 \code{model.matrix()} from the formula without an intercept: numeric
-columns are used as they are, and each factor predictor becomes indicator
-columns, one per level. The response is taken with \code{model.response()}.
+columns are used as they are, and a factor predictor becomes indicator
+columns. The first factor of the formula has one per level; the others leave
+out their first level. The response is taken with \code{model.response()}.
 With the matrix interface, \code{x} is converted with \code{as.matrix()}.
 
 Features must be numeric. Factor predictors are accepted only through the
@@ -104,7 +105,9 @@ features than observations at a node, make the LDA index
 (\code{lambda = 0}) singular; the node then cannot be split, it becomes a
 degenerate leaf, and a warning is issued. The PDA index (\code{lambda > 0})
 is not affected. A warning is also issued for features that are perfectly
-collinear with each other or with a regression response.
+collinear with each other or with a regression response. The indicators of
+the first factor always add up to one, so they are collinear too, but this
+is not reported: use \code{lambda > 0} with factor predictors.
 
 The row and column names of the training data are kept in the model's
 \code{x}, and the column names in its variable importance. Predictions are

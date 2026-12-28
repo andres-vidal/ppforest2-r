@@ -329,37 +329,66 @@ check_no_list_columns <- function(data) {
   }
 }
 
+#' Column of a formula's feature matrix that its other columns determine.
+#'
+#' Without an intercept, `model.matrix()` gives the first factor of a formula
+#' one indicator per level, and these always add up to one.
+#'
+#' @param x Matrix returned by `model.matrix()`.
+#' @param terms Terms of the formula.
+#' @return The index of the first indicator of that factor, or `integer(0)`
+#'   when the formula has no factors.
+#' @noRd
+redundant_indicator <- function(x, terms) {
+  factors <- names(attr(x, "contrasts"))
+  term <- which(attr(terms, "term.labels") %in% factors)
+  if (length(term) == 0L) {
+    return(integer(0))
+  }
+  match(term[1], attr(x, "assign"))
+}
+
 #' Warn about perfectly collinear features, and about features perfectly
 #' collinear with a regression response.
 #'
 #' Collinear features make the within-group scatter matrix singular, so the
 #' LDA index (`lambda = 0`) cannot separate the groups at nodes where they
 #' remain collinear. The PDA index (`lambda > 0`) keeps the diagonal of that
-#' matrix and is not affected. The rank is only checked when there are more
-#' observations than features, since with fewer the features are always
-#' linearly dependent.
+#' matrix and is not affected. The scatter is measured around the group means,
+#' so the features are centered: one that is another plus a constant, or a set
+#' that adds up to a constant, is collinear too. The rank is only checked when
+#' there are more observations than features, since with fewer the features are
+#' always linearly dependent. Constant features are left out of the check.
 #'
 #' @param x Numeric feature matrix.
 #' @param y Numeric regression response, or `NULL` for classification.
+#' @param redundant Index of a column left out of the check among the
+#'   features, from `redundant_indicator()`.
 #' @srrstats {RE2.4, RE2.4a} Perfect collinearity among the features is
-#'   detected from the rank of the feature matrix and reported with a warning.
+#'   detected from the rank of the centered feature matrix and reported with a
+#'   warning. The indicators of a factor, which always add up to one, are
+#'   documented instead, under "Input data" in `pptr()`.
 #' @srrstats {RE2.4b} A feature perfectly correlated with a regression response
 #'   is reported with a warning that names it.
 #' @noRd
-check_collinearity <- function(x, y = NULL) {
-  rank <- if (nrow(x) > ncol(x) && ncol(x) > 1L) qr(x)$rank else ncol(x)
-  if (rank < ncol(x)) {
-    warning(
-      "Some features are perfectly collinear (the feature matrix has rank ",
-      rank, " with ", ncol(x), " columns). With `lambda = 0` (LDA), ",
-      "nodes where they remain collinear cannot be split; `lambda > 0` (PDA) ",
-      "is not affected.",
-      call. = FALSE
-    )
+check_collinearity <- function(x, y = NULL, redundant = integer(0)) {
+  varying <- apply(x, 2, function(column) any(column != column[1]))
+
+  checked <- setdiff(which(varying), redundant)
+  if (nrow(x) > length(checked) && length(checked) > 1L) {
+    rank <- qr(scale(x[, checked, drop = FALSE], scale = FALSE))$rank
+    if (rank < length(checked)) {
+      warning(
+        "Some features are perfectly collinear: ", length(checked) - rank,
+        " of them can be computed from the others. With `lambda = 0` (LDA), ",
+        "nodes where they remain collinear cannot be split; `lambda > 0` ",
+        "(PDA) is not affected.",
+        call. = FALSE
+      )
+    }
   }
 
   if (!is.null(y) && nrow(x) > 2L && stats::sd(y) > 0) {
-    varying <- apply(x, 2, stats::sd) > 0
     correlation <- rep(0, ncol(x))
     correlation[varying] <- abs(stats::cor(x[, varying, drop = FALSE], y))
     collinear <- correlation > 1 - sqrt(.Machine$double.eps)
@@ -407,6 +436,8 @@ check_collinearity <- function(x, y = NULL) {
 #'   values in a regression response.
 #' @noRd
 resolve_model_data <- function(formula, data, x, y, mode = NULL) {
+  redundant <- integer(0)
+
   if (!is.null(formula) && !is.null(data)) {
     if (!inherits(formula, "formula")) {
       stop("`formula` must be a formula object.")
@@ -424,6 +455,7 @@ resolve_model_data <- function(formula, data, x, y, mode = NULL) {
     frame <- model.frame(formula, data, na.action = stats::na.pass)
     y <- model.response(frame)
     x <- model.matrix(formula, frame)
+    redundant <- redundant_indicator(x, terms(frame))
   } else if (is.null(x) || is.null(y)) {
     stop("For the matrix interface, both `x` and `y` must be provided.")
   }
@@ -491,7 +523,7 @@ resolve_model_data <- function(formula, data, x, y, mode = NULL) {
     stop("`y` must contain only finite values for regression (no Inf / -Inf).")
   }
 
-  check_collinearity(x, if (is_regression) as.numeric(y) else NULL)
+  check_collinearity(x, if (is_regression) as.numeric(y) else NULL, redundant)
 
   if (is_regression) {
     return(
